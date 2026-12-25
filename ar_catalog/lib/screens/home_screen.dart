@@ -149,6 +149,42 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _animatedContents(BuildContext context) {
+    final stateKey = _loading
+        ? 'loading'
+        : _error != null
+        ? 'error'
+        : _models.isEmpty
+        ? 'empty'
+        : 'success';
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.expand,
+        children: [
+          for (final child in previous)
+            KeyedSubtree(
+              key: child.key,
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: HeroMode(
+                    enabled: false,
+                    child: TickerMode(enabled: false, child: child),
+                  ),
+                ),
+              ),
+            ),
+          if (current != null) current,
+        ],
+      ),
+      child: SizedBox.expand(key: ValueKey(stateKey), child: _buildContents()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -165,7 +201,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            Expanded(child: _buildContents()),
+            Expanded(child: _animatedContents(context)),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
               child: SizedBox(

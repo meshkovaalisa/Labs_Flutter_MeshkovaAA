@@ -9,6 +9,8 @@ import 'package:ar_catalog/screens/ar_screen.dart';
 import 'package:ar_catalog/screens/home_screen.dart';
 import 'package:ar_catalog/screens/scanner_screen.dart';
 import 'package:ar_catalog/widgets/model_card.dart';
+import 'package:ar_catalog/widgets/model_preview.dart';
+import 'package:ar_catalog/widgets/scanner_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +24,25 @@ class ControlledRepository extends MemoryModelRepository {
     final request = Completer<List<ArModel>>();
     requests.add(request);
     return request.future;
+  }
+}
+
+// В ScannerFrame есть повторяющаяся анимация; не ждём полного settle.
+Future<void> pumpScannerRoute(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 450));
+}
+
+class ControlledSearchRepository extends MemoryModelRepository {
+  ControlledSearchRepository() : super(sampleModels);
+
+  final lookups = <Completer<ArModel?>>[];
+
+  @override
+  Future<ArModel?> getById(int id) {
+    final lookup = Completer<ArModel?>();
+    lookups.add(lookup);
+    return lookup.future;
   }
 }
 
@@ -49,7 +70,7 @@ void main() {
     }
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Сканировать QR'));
-    await tester.pumpAndSettle();
+    await pumpScannerRoute(tester);
     expect(find.text('Камера будет подключена в ЛР7'), findsOneWidget);
     expect(find.byType(ScannerScreen), findsOneWidget);
     await tester.pageBack();
@@ -203,7 +224,7 @@ void main() {
       await tester.pumpWidget(ArCatalogApp(repository: repository));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Сканировать QR'));
-      await tester.pumpAndSettle();
+      await pumpScannerRoute(tester);
       expect(
         tester.widget<ScannerScreen>(find.byType(ScannerScreen)).repository,
         same(repository),
@@ -240,11 +261,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Сканировать QR'));
-    await tester.pumpAndSettle();
+    await pumpScannerRoute(tester);
     await tester.tap(find.text('Проверка идентификатора без камеры'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Отмена'));
-    await tester.pumpAndSettle();
+    await pumpScannerRoute(tester);
     expect(find.byType(ScannerScreen), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -328,5 +349,121 @@ void main() {
       tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels,
       closeTo(offset, 1),
     );
+  });
+
+  testWidgets('смена loading и success действительно анимируется', (
+    tester,
+  ) async {
+    final repository = ControlledRepository();
+    await tester.pumpWidget(ArCatalogApp(repository: repository));
+    expect(find.byKey(const ValueKey('loading')), findsOneWidget);
+    repository.requests.single.complete(sampleModels);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('loading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('success')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('loading')), findsNothing);
+    expect(find.byKey(const ValueKey('success')), findsOneWidget);
+  });
+
+  testWidgets('смена loading и empty действительно анимируется', (
+    tester,
+  ) async {
+    final repository = ControlledRepository();
+    await tester.pumpWidget(ArCatalogApp(repository: repository));
+    repository.requests.single.complete([]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('loading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('empty')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Каталог пуст'), findsOneWidget);
+    expect(find.byKey(const ValueKey('loading')), findsNothing);
+  });
+
+  testWidgets('Hero имеет уникальный тег и возвращается к карточке', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ArCatalogApp(repository: MemoryModelRepository(sampleModels)),
+    );
+    await tester.pumpAndSettle();
+    final tags = tester.widgetList<Hero>(find.byType(Hero)).map((h) => h.tag);
+    expect(tags.toSet(), sampleModels.map((m) => modelHeroTag(m.id)).toSet());
+    for (final model in sampleModels) {
+      final card = find.text(model.title);
+      await Scrollable.ensureVisible(tester.element(card), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(card);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Hero>(find.byType(Hero)).tag,
+        modelHeroTag(model.id),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(ArScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('повторное открытие сканера без лишних ticker', (tester) async {
+    await tester.pumpWidget(
+      ArCatalogApp(repository: MemoryModelRepository(sampleModels)),
+    );
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 10; i++) {
+      await tester.tap(find.text('Сканировать QR'));
+      await pumpScannerRoute(tester);
+      expect(
+        tester.widget<ScannerFrame>(find.byType(ScannerFrame)).active,
+        isTrue,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ScannerFrame), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('обработка ручного поиска и восстановление после ошибки', (
+    tester,
+  ) async {
+    final repository = ControlledSearchRepository();
+    await tester.pumpWidget(ArCatalogApp(repository: repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сканировать QR'));
+    await pumpScannerRoute(tester);
+    await tester.tap(find.text('Проверка идентификатора без камеры'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '17');
+    await tester.tap(find.text('Найти'));
+    await tester.pump();
+    expect(find.text('Поиск модели…'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(
+      tester.widget<ScannerFrame>(find.byType(ScannerFrame)).active,
+      isFalse,
+    );
+    repository.lookups.single.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Модель не найдена'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await tester.enterText(find.byType(TextField), '2');
+    await tester.tap(find.text('Найти'));
+    await tester.pump();
+    repository.lookups.last.complete(sampleModels[1]);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ArScreen>(find.byType(ArScreen)).model,
+      same(sampleModels[1]),
+    );
+    expect(tester.takeException(), isNull);
   });
 }

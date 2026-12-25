@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/ar_model.dart';
+import '../widgets/model_preview.dart';
 
 class ArScreen extends StatelessWidget {
   const ArScreen({super.key, required this.model});
@@ -19,24 +20,7 @@ class ArScreen extends StatelessWidget {
             Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 640),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: AspectRatio(
-                    aspectRatio: 2 / 1,
-                    child: Image.asset(
-                      model.previewPath,
-                      fit: BoxFit.contain,
-                      semanticLabel: 'Превью: ${model.title}',
-                      errorBuilder: (_, _, _) => ColoredBox(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        child: const Icon(
-                          Icons.image_not_supported_outlined,
-                          semanticLabel: 'Изображение недоступно',
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                child: ModelPreview(model: model),
               ),
             ),
             const SizedBox(height: 20),
