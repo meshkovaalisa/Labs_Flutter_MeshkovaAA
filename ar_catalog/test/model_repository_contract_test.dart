@@ -22,7 +22,21 @@ ArModel createModel(int id, {String title = 'Тестовая модель'}) =>
 );
 
 /// Сценарии зависят от контракта, а не от конкретного способа хранения.
-void runRepositoryContractTests(String name, RepositoryFactory create) {
+void runRepositoryContractTests(
+  String name,
+  RepositoryFactory create, {
+  bool onDevice = false,
+}) {
+  void check(String description, Future<void> Function() body) {
+    if (onDevice) {
+      testWidgets(description, (tester) async {
+        await body();
+      });
+    } else {
+      test(description, body);
+    }
+  }
+
   group(name, () {
     late ModelRepository repository;
 
@@ -30,54 +44,54 @@ void runRepositoryContractTests(String name, RepositoryFactory create) {
       repository = await create(sampleModels.reversed.toList());
     });
 
-    test('getAll возвращает три записи по возрастанию id', () async {
+    check('getAll возвращает три записи по возрастанию id', () async {
       final models = await repository.getAll();
       expect(models.map((model) => model.id), [1, 2, 3]);
     });
 
-    test('пустой каталог возвращает пустой список', () async {
+    check('пустой каталог возвращает пустой список', () async {
       final empty = await create([]);
       expect(await empty.getAll(), isEmpty);
     });
 
-    test('getById возвращает нужную запись', () async {
+    check('getById возвращает нужную запись', () async {
       final model = await repository.getById(2);
       expect(model?.title, sampleModels[1].title);
     });
 
-    test('getById для отсутствующей записи возвращает null', () async {
+    check('getById для отсутствующей записи возвращает null', () async {
       expect(await repository.getById(17), isNull);
     });
 
     for (final invalidId in [-1, 0, 2147483648]) {
-      test('getById отклоняет id $invalidId', () async {
+      check('getById отклоняет id $invalidId', () async {
         await expectLater(repository.getById(invalidId), throwsArgumentError);
       });
 
-      test('delete отклоняет id $invalidId', () async {
+      check('delete отклоняет id $invalidId', () async {
         await expectLater(repository.delete(invalidId), throwsArgumentError);
         expect(await repository.getAll(), hasLength(3));
       });
     }
 
-    test('верхняя граница id допустима для поиска и удаления', () async {
+    check('верхняя граница id допустима для поиска и удаления', () async {
       expect(await repository.getById(ArModel.maxId), isNull);
       expect(await repository.delete(ArModel.maxId), isFalse);
     });
 
-    test('insert добавляет запись в каталог', () async {
+    check('insert добавляет запись в каталог', () async {
       final added = createModel(4);
       await repository.insert(added);
       expect((await repository.getById(4))?.title, added.title);
       expect((await repository.getAll()).map((m) => m.id), [1, 2, 3, 4]);
     });
 
-    test('insert поддерживает верхнюю границу id', () async {
+    check('insert поддерживает верхнюю границу id', () async {
       await repository.insert(createModel(ArModel.maxId));
       expect((await repository.getById(ArModel.maxId))?.id, ArModel.maxId);
     });
 
-    test('дубликат вызывает RepositoryException и не меняет запись', () async {
+    check('дубликат вызывает RepositoryException и не меняет запись', () async {
       final original = await repository.getById(1);
       await expectLater(
         repository.insert(createModel(1, title: 'Дубликат')),
@@ -87,7 +101,7 @@ void runRepositoryContractTests(String name, RepositoryFactory create) {
       expect(await repository.getAll(), hasLength(3));
     });
 
-    test('update меняет существующую запись без изменения размера', () async {
+    check('update меняет существующую запись без изменения размера', () async {
       final original = (await repository.getById(2))!;
       final updated = ArModel(
         id: original.id,
@@ -105,13 +119,13 @@ void runRepositoryContractTests(String name, RepositoryFactory create) {
       expect(await repository.getAll(), hasLength(3));
     });
 
-    test('update не вставляет отсутствующую запись', () async {
+    check('update не вставляет отсутствующую запись', () async {
       expect(await repository.update(createModel(17)), isFalse);
       expect(await repository.getAll(), hasLength(3));
       expect(await repository.getById(17), isNull);
     });
 
-    test(
+    check(
       'delete возвращает true, затем false, сохраняя id остальных',
       () async {
         expect(await repository.delete(3), isTrue);
@@ -121,7 +135,7 @@ void runRepositoryContractTests(String name, RepositoryFactory create) {
       },
     );
 
-    test('результат getAll неизменяем и остаётся снимком', () async {
+    check('результат getAll неизменяем и остаётся снимком', () async {
       final snapshot = await repository.getAll();
       expect(() => snapshot.clear(), throwsUnsupportedError);
       expect(() => snapshot[0] = createModel(17), throwsUnsupportedError);
@@ -130,21 +144,24 @@ void runRepositoryContractTests(String name, RepositoryFactory create) {
       expect(await repository.getAll(), hasLength(4));
     });
 
-    test('полная последовательность insert → read → update → delete', () async {
-      final model = createModel(1001);
-      await repository.insert(model);
-      expect((await repository.getById(1001))?.title, model.title);
-      expect(
-        await repository.update(createModel(1001, title: 'Изменена')),
-        isTrue,
-      );
-      expect((await repository.getById(1001))?.title, 'Изменена');
-      expect(await repository.delete(1001), isTrue);
-      expect(await repository.getById(1001), isNull);
-      expect(await repository.getAll(), hasLength(3));
-    });
+    check(
+      'полная последовательность insert → read → update → delete',
+      () async {
+        final model = createModel(1001);
+        await repository.insert(model);
+        expect((await repository.getById(1001))?.title, model.title);
+        expect(
+          await repository.update(createModel(1001, title: 'Изменена')),
+          isTrue,
+        );
+        expect((await repository.getById(1001))?.title, 'Изменена');
+        expect(await repository.delete(1001), isTrue);
+        expect(await repository.getById(1001), isNull);
+        expect(await repository.getAll(), hasLength(3));
+      },
+    );
 
-    test('QR с ведущими нулями работает через контракт', () async {
+    check('QR с ведущими нулями работает через контракт', () async {
       final id = parseQrId(' 002 ');
       expect(id, 2);
       expect((await repository.getById(id!))?.title, sampleModels[1].title);

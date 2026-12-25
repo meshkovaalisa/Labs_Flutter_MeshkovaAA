@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/ar_model.dart';
 import '../repositories/model_repository.dart';
 import '../repositories/repository_exception.dart';
+import '../widgets/catalog_model_dialog.dart';
 import '../widgets/model_card.dart';
 import 'ar_screen.dart';
 import 'scanner_screen.dart';
@@ -76,6 +77,20 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted || model == null) return;
     await _showModel(model);
   });
+
+  Future<void> _manageModel(ArModel model, {required bool delete}) =>
+      _runNavigation(() async {
+        final changed = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => CatalogModelDialog(
+            model: model,
+            repository: widget.repository,
+            delete: delete,
+          ),
+        );
+        if (mounted && changed == true) await _loadCatalog();
+      });
 
   Widget _card(int index) {
     final model = _models[index];
@@ -191,6 +206,29 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('AR Catalog'),
         actions: [
+          PopupMenuButton<({ArModel model, bool delete})>(
+            tooltip: 'Управление каталогом',
+            enabled:
+                !_loading &&
+                _error == null &&
+                _models.isNotEmpty &&
+                !_openingRoute,
+            icon: const Icon(Icons.edit_note_rounded),
+            onSelected: (action) =>
+                _manageModel(action.model, delete: action.delete),
+            itemBuilder: (_) => [
+              for (final model in _models) ...[
+                PopupMenuItem(
+                  value: (model: model, delete: false),
+                  child: Text('Изменить: ${model.title}'),
+                ),
+                PopupMenuItem(
+                  value: (model: model, delete: true),
+                  child: Text('Удалить: ${model.title}'),
+                ),
+              ],
+            ],
+          ),
           IconButton(
             tooltip: 'Обновить каталог',
             onPressed: _loading ? null : _loadCatalog,
