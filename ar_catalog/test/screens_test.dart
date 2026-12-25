@@ -8,6 +8,7 @@ import 'package:ar_catalog/repositories/repository_exception.dart';
 import 'package:ar_catalog/screens/ar_screen.dart';
 import 'package:ar_catalog/screens/home_screen.dart';
 import 'package:ar_catalog/screens/scanner_screen.dart';
+import 'package:ar_catalog/widgets/model_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,7 +51,10 @@ void main() {
     await tester.tap(find.text('Сканировать QR'));
     await tester.pumpAndSettle();
     expect(find.text('Камера будет подключена в ЛР7'), findsOneWidget);
-    expect(find.byType(ScannerScreen), findsNothing);
+    expect(find.byType(ScannerScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
   });
 
   testWidgets('индикатор ожидания и однократный запрос', (tester) async {
@@ -140,7 +144,189 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: ArScreen(model: model)));
       expect(find.text(model.title), findsOneWidget);
       expect(find.text(model.description), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('3D-просмотр будет подключён в ЛР8'),
+        150,
+      );
       expect(find.text('3D-просмотр будет подключён в ЛР8'), findsOneWidget);
     });
   }
+
+  testWidgets(
+    'переходы карточек передают правильную модель и возвращают домой',
+    (tester) async {
+      await tester.pumpWidget(
+        ArCatalogApp(repository: MemoryModelRepository(sampleModels)),
+      );
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 10; i++) {
+        final model = sampleModels[i % sampleModels.length];
+        final title = find.text(model.title);
+        await Scrollable.ensureVisible(tester.element(title), alignment: 0.5);
+        await tester.pumpAndSettle();
+        await tester.tap(title);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<ArScreen>(find.byType(ArScreen)).model,
+          same(model),
+        );
+        expect(find.text(model.description), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(HomeScreen), findsOneWidget);
+        expect(find.byType(ArScreen), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('двойное нажатие не добавляет второй маршрут', (tester) async {
+    await tester.pumpWidget(
+      ArCatalogApp(repository: MemoryModelRepository(sampleModels)),
+    );
+    await tester.pumpAndSettle();
+    final card = find.byType(ModelCard).first;
+    await tester.tap(card);
+    await tester.tap(card, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.byType(ArScreen), findsNothing);
+  });
+
+  testWidgets(
+    'ручной ввод: ошибка формата, отсутствие, затем найденная модель',
+    (tester) async {
+      final repository = MemoryModelRepository(sampleModels);
+      await tester.pumpWidget(ArCatalogApp(repository: repository));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Сканировать QR'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ScannerScreen>(find.byType(ScannerScreen)).repository,
+        same(repository),
+      );
+      await tester.tap(find.text('Проверка идентификатора без камеры'));
+      await tester.pumpAndSettle();
+      for (final entry in {
+        'abc': 'Некорректный идентификатор',
+        '17': 'Модель не найдена',
+      }.entries) {
+        await tester.enterText(find.byType(TextField), entry.key);
+        await tester.tap(find.text('Найти'));
+        await tester.pumpAndSettle();
+        expect(find.text(entry.value), findsOneWidget);
+        expect(find.byType(ArScreen), findsNothing);
+      }
+      await tester.enterText(find.byType(TextField), '2');
+      await tester.tap(find.text('Найти'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ArScreen>(find.byType(ArScreen)).model,
+        same(sampleModels[1]),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(ScannerScreen), findsNothing);
+    },
+  );
+
+  testWidgets('отмена ручного ввода не открывает модель', (tester) async {
+    await tester.pumpWidget(
+      ArCatalogApp(repository: MemoryModelRepository(sampleModels)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сканировать QR'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Проверка идентификатора без камеры'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ScannerScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.byType(ArScreen), findsNothing);
+  });
+
+  testWidgets('обновление каталога использует тот же репозиторий', (
+    tester,
+  ) async {
+    final repository = ControlledRepository();
+    await tester.pumpWidget(ArCatalogApp(repository: repository));
+    repository.requests.first.complete(sampleModels);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Обновить каталог'));
+    await tester.pump();
+    expect(repository.requests, hasLength(2));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    repository.requests.last.complete([sampleModels.last]);
+    await tester.pumpAndSettle();
+    expect(find.text(sampleModels.first.title), findsNothing);
+    expect(find.text(sampleModels.last.title), findsOneWidget);
+  });
+
+  for (final size in [const Size(360, 800), const Size(800, 360)]) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('компоновка ${size.width}x${size.height}, шрифт $scale', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          ArCatalogApp(repository: MemoryModelRepository(sampleModels)),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(size.width < 560 ? ListView : GridView),
+          findsOneWidget,
+        );
+        expect(find.text('Сканировать QR'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.scrollUntilVisible(
+          find.text(sampleModels.last.title),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('прокрутка сохраняется после просмотра модели', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ArCatalogApp(repository: MemoryModelRepository(sampleModels)),
+    );
+    await tester.pumpAndSettle();
+    final title = find.text(sampleModels.last.title);
+    await tester.scrollUntilVisible(title, 180);
+    await Scrollable.ensureVisible(tester.element(title), alignment: 0.5);
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    final offset = position.pixels;
+    expect(offset, greaterThan(0));
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels,
+      closeTo(offset, 1),
+    );
+  });
 }

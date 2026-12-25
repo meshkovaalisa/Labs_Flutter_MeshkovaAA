@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/ar_model.dart';
 import '../repositories/model_repository.dart';
 import '../repositories/repository_exception.dart';
+import '../widgets/model_card.dart';
+import 'ar_screen.dart';
+import 'scanner_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.repository});
@@ -17,6 +20,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<ArModel> _models = [];
   bool _loading = true;
   String? _error;
+  bool _openingRoute = false;
 
   @override
   void initState() {
@@ -45,13 +49,50 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _runNavigation(Future<void> Function() action) async {
+    if (_openingRoute) return;
+    setState(() => _openingRoute = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _openingRoute = false);
+    }
+  }
+
+  Future<void> _showModel(ArModel model) async {
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => ArScreen(model: model)));
+  }
+
+  Future<void> _openModel(ArModel model) =>
+      _runNavigation(() => _showModel(model));
+
+  Future<void> _openScanner() => _runNavigation(() async {
+    final model = await Navigator.of(context).push<ArModel>(
+      MaterialPageRoute(
+        builder: (_) => ScannerScreen(repository: widget.repository),
+      ),
+    );
+    if (!mounted || model == null) return;
+    await _showModel(model);
+  });
+
+  Widget _card(int index) {
+    final model = _models[index];
+    return ModelCard(
+      key: ValueKey(model.id),
+      model: model,
+      onSelected: _openModel,
+    );
+  }
+
   Widget _buildContents() {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -70,30 +111,39 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_models.isEmpty) {
       return const Center(child: Text('Каталог пуст'));
     }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _models.length,
-      separatorBuilder: (_, _) => const Divider(),
-      itemBuilder: (context, index) {
-        final model = _models[index];
-        return ListTile(
-          leading: SizedBox(
-            width: 72,
-            height: 56,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                model.previewPath,
-                fit: BoxFit.cover,
-                semanticLabel: 'Превью: ${model.title}',
-                errorBuilder: (_, _, _) => const Icon(
-                  Icons.image_not_supported_outlined,
-                  semanticLabel: 'Изображение недоступно',
-                ),
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 560) {
+          return ListView.builder(
+            key: const PageStorageKey('catalog-list'),
+            padding: const EdgeInsets.all(16),
+            itemCount: _models.length,
+            itemBuilder: (_, index) => Padding(
+              key: ValueKey(_models[index].id),
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _card(index),
             ),
+          );
+        }
+        const gap = 16.0;
+        final available = constraints.maxWidth - 2 * gap;
+        final columns = (available / 270).floor().clamp(2, 4).toInt();
+        final cardWidth = (available - gap * (columns - 1)) / columns;
+        final scaler = MediaQuery.textScalerOf(context);
+        // Высота изображения плюс запас для двух строк каждого текста.
+        final extent =
+            cardWidth / 2 + scaler.scale(28) * 2 + scaler.scale(20) * 2 + 48;
+        return GridView.builder(
+          key: const PageStorageKey('catalog-grid'),
+          padding: const EdgeInsets.all(gap),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: gap,
+            crossAxisSpacing: gap,
+            mainAxisExtent: extent,
           ),
-          title: Text(model.title),
+          itemCount: _models.length,
+          itemBuilder: (_, index) => _card(index),
         );
       },
     );
@@ -102,7 +152,16 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('AR Catalog')),
+      appBar: AppBar(
+        title: const Text('AR Catalog'),
+        actions: [
+          IconButton(
+            tooltip: 'Обновить каталог',
+            onPressed: _loading ? null : _loadCatalog,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -114,13 +173,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: FilledButton.icon(
                   icon: const Icon(Icons.qr_code_scanner),
                   label: const Text('Сканировать QR'),
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Камера будет подключена в ЛР7'),
-                      ),
-                    );
-                  },
+                  onPressed: _openingRoute ? null : _openScanner,
                 ),
               ),
             ),
