@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'repositories/model_repository.dart';
 import 'screens/home_screen.dart';
+import 'services/scanner_camera.dart';
 
 class ArCatalogApp extends StatelessWidget {
-  const ArCatalogApp({super.key, required this.repository});
+  const ArCatalogApp({super.key, required this.repository, this.cameraFactory});
 
   final ModelRepository repository;
+  final ScannerCameraFactory? cameraFactory;
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +95,7 @@ class ArCatalogApp extends StatelessWidget {
           ),
         ),
       ),
-      home: HomeScreen(repository: repository),
+      home: HomeScreen(repository: repository, cameraFactory: cameraFactory),
     );
   }
 }

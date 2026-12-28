@@ -3,15 +3,17 @@ import 'package:flutter/material.dart';
 import '../models/ar_model.dart';
 import '../repositories/model_repository.dart';
 import '../repositories/repository_exception.dart';
+import '../services/scanner_camera.dart';
 import '../widgets/catalog_model_dialog.dart';
 import '../widgets/model_card.dart';
 import 'ar_screen.dart';
 import 'scanner_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.repository});
+  const HomeScreen({super.key, required this.repository, this.cameraFactory});
 
   final ModelRepository repository;
+  final ScannerCameraFactory? cameraFactory;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -71,7 +73,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openScanner() => _runNavigation(() async {
     final model = await Navigator.of(context).push<ArModel>(
       MaterialPageRoute(
-        builder: (_) => ScannerScreen(repository: widget.repository),
+        builder: (_) => ScannerScreen(
+          repository: widget.repository,
+          cameraFactory: widget.cameraFactory,
+        ),
       ),
     );
     if (!mounted || model == null) return;

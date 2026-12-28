@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 /// Декоративная рамка ожидания — не выполняет распознавание.
 class ScannerFrame extends StatefulWidget {
-  const ScannerFrame({super.key, required this.active});
+  const ScannerFrame({super.key, required this.active, this.overlay = false});
 
   final bool active;
+  final bool overlay;
 
   @override
   State<ScannerFrame> createState() => _ScannerFrameState();
@@ -69,7 +70,9 @@ class _ScannerFrameState extends State<ScannerFrame>
           aspectRatio: 1,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: colors.surfaceContainer,
+              color: widget.overlay
+                  ? Colors.transparent
+                  : colors.surfaceContainer,
               border: Border.all(color: colors.primary, width: 2),
               borderRadius: BorderRadius.circular(26),
             ),
@@ -77,13 +80,15 @@ class _ScannerFrameState extends State<ScannerFrame>
               padding: const EdgeInsets.all(16),
               child: AnimatedBuilder(
                 animation: _linePosition,
-                child: Center(
-                  child: Icon(
-                    Icons.qr_code_scanner,
-                    size: 80,
-                    color: colors.secondary.withValues(alpha: 0.55),
-                  ),
-                ),
+                child: widget.overlay
+                    ? const SizedBox.expand()
+                    : Center(
+                        child: Icon(
+                          Icons.qr_code_scanner,
+                          size: 80,
+                          color: colors.secondary.withValues(alpha: 0.55),
+                        ),
+                      ),
                 builder: (context, child) => Stack(
                   fit: StackFit.expand,
                   children: [
