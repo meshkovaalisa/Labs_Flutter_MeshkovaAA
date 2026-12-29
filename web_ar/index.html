@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AR Catalog — WebXR</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px; background: #f3eadf; color: #532620;
+      font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 640px; margin: auto; }
+    h1 { font: bold 28px Georgia, serif; margin: 0 0 12px; }
+    model-viewer { width: 100%; height: min(60vh, 520px); display: block;
+      background: #e9ddcd; border-radius: 20px; }
+    button { font: inherit; color: white; background: #682c2d;
+      border: 0; padding: 12px 20px; border-radius: 24px; cursor: pointer; }
+    button[slot="ar-button"] { position: absolute; bottom: 16px; right: 16px; }
+    #ar-prompt { display: none; position: absolute; bottom: 86px; left: 16px;
+      right: 16px; padding: 12px; background: #fff8ec; border-radius: 12px; }
+    model-viewer[ar-status="session-started"] #ar-prompt { display: block; }
+    [hidden] { display: none !important; }
+    #status { min-height: 3em; }
+  </style>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js"></script>
+</head>
+<body>
+  <main>
+    <h1 id="title">Дополненная реальность</h1>
+    <model-viewer id="viewer" ar ar-modes="webxr" ar-placement="floor"
+      camera-controls touch-action="pan-y" shadow-intensity="1" alt="3D-модель">
+      <button type="button" slot="ar-button">Разместить в AR</button>
+      <p id="ar-prompt">Медленно перемещайте телефон и найдите поверхность.</p>
+    </model-viewer>
+    <p id="status" role="status" aria-live="polite">Загрузка модели…</p>
+    <button type="button" id="retry" hidden>Повторить загрузку</button>
+    <p>Для размещения модели используйте Chrome на Android с работающим ARCore.
+      Чтобы вернуться в каталог, нажмите системную кнопку «Назад».</p>
+  </main>
+  <script>
+    const viewer = document.getElementById('viewer');
+    const status = document.getElementById('status');
+    const retry = document.getElementById('retry');
+    const params = new URLSearchParams(location.search);
+    const path = params.get('model') || '';
+    const parts = path.split('/');
+    const valid = parts.length >= 3 && parts[0] === 'assets' &&
+      parts[1] === 'models' &&
+      parts.every(p => p && p !== '.' && p !== '..' &&
+        !/[\\:*?"<>|#%\u0000-\u001f]/.test(p)) &&
+      parts.at(-1).length > 4 && /\.glb$/i.test(parts.at(-1));
+
+    function error(message) {
+      status.textContent = message;
+      retry.hidden = false;
+    }
+    retry.addEventListener('click', () => location.reload());
+    if (!valid) {
+      viewer.hidden = true;
+      status.textContent = 'Некорректный путь к модели.';
+    } else if (!window.isSecureContext || location.protocol !== 'https:') {
+      error('Откройте страницу через HTTPS.');
+    } else {
+      const title = params.get('title') || '3D-модель';
+      document.getElementById('title').textContent = title;
+      viewer.setAttribute('alt', title);
+      const loading = setTimeout(() => error('Модель не загрузилась вовремя.'), 30000);
+      viewer.addEventListener('error', () => {
+        clearTimeout(loading);
+        error('Не удалось загрузить GLB. Проверьте интернет и HTTPS-источник.');
+      });
+      viewer.addEventListener('load', async () => {
+        clearTimeout(loading);
+        retry.hidden = true;
+        let supported = false;
+        try { supported = await navigator.xr?.isSessionSupported('immersive-ar'); }
+        catch (_) {}
+        status.textContent = supported
+          ? 'Модель загружена. Нажмите «Разместить в AR».'
+          : '3D доступен, но WebXR недоступен в этом браузере или на устройстве.';
+      });
+      viewer.addEventListener('ar-status', event => {
+        const messages = {
+          'session-started': 'AR запущена. Найдите поверхность.',
+          'object-placed': 'Модель размещена на поверхности.',
+          'not-presenting': 'AR завершена. Можно запустить её повторно.',
+          'failed': 'AR не запустилась. Проверьте разрешение камеры и ARCore.'
+        };
+        status.textContent = messages[event.detail.status] || status.textContent;
+      });
+      customElements.whenDefined('model-viewer').then(() => {
+        viewer.src = new URL('../' + parts.map(encodeURIComponent).join('/'), location.href).href;
+      });
+    }
+  </script>
+</body>
+</html>
