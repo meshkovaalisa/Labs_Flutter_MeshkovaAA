@@ -366,10 +366,10 @@ void main() {
       expect(find.text(model.title), findsOneWidget);
       expect(find.text(model.description), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('3D-просмотр будет подключён в ЛР8'),
+        find.text('Интерактивный 3D-просмотр'),
         150,
       );
-      expect(find.text('3D-просмотр будет подключён в ЛР8'), findsOneWidget);
+      expect(find.text('Интерактивный 3D-просмотр'), findsOneWidget);
     });
   }
 
