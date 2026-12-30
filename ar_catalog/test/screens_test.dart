@@ -169,6 +169,39 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('результат поиска из фона игнорируется после возврата', (
+    tester,
+  ) async {
+    final repository = ControlledSearchRepository();
+    final camera = FakeScannerCamera();
+    await tester.pumpWidget(
+      testApp(repository: repository, cameraFactory: () => camera),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сканировать QR'));
+    await pumpScannerRoute(tester);
+    camera.detect!(['2']);
+    await tester.pump();
+    expect(repository.lookups, hasLength(1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(camera.running, isFalse);
+    repository.lookups.single.complete(sampleModels[1]);
+    await pumpScannerRoute(tester);
+    expect(find.byType(ScannerScreen), findsOneWidget);
+    expect(find.byType(ArScreen), findsNothing);
+    expect(camera.running, isTrue);
+    camera.detect!(['3']);
+    await tester.pump();
+    expect(repository.lookups, hasLength(2));
+    repository.lookups.last.complete(sampleModels[2]);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ArScreen>(find.byType(ArScreen)).model.id, 3);
+    expect(camera.disposed, isTrue);
+  });
+
   testWidgets('два кадра до завершения поиска дают один результат навигации', (
     tester,
   ) async {

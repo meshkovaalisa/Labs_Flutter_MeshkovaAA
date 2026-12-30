@@ -156,7 +156,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       await _syncCamera();
       if (!_isCurrent(operation) || _phase != _ScannerPhase.processing) return;
       final result = await _service.resolve(raw);
-      if (!_isCurrent(operation)) return;
+      if (!mounted || !_isCurrent(operation)) return;
       if (result.kind == QrResultKind.found) {
         Navigator.of(context).pop<ArModel>(result.model);
         return;
@@ -181,8 +181,12 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   void _retry() {
-    if (_closed || _dialogOpen || !_resumed || _phase == _ScannerPhase.waiting)
+    if (_closed ||
+        _dialogOpen ||
+        !_resumed ||
+        _phase == _ScannerPhase.waiting) {
       return;
+    }
     setState(() {
       _operation++;
       _locked = false;
@@ -200,15 +204,16 @@ class _ScannerScreenState extends State<ScannerScreen>
     if (_dialogOpen ||
         _closed ||
         _cameraRequestInFlight ||
-        _phase == _ScannerPhase.processing)
+        _phase == _ScannerPhase.processing) {
       return;
+    }
     final previousPhase = _phase;
     final previousMessage = _message;
     final previousLocked = _locked;
     final operation = ++_operation;
     setState(() => _dialogOpen = true);
     await _syncCamera();
-    if (!_isCurrent(operation)) {
+    if (!mounted || !_isCurrent(operation)) {
       if (mounted && !_closed) {
         setState(() => _dialogOpen = false);
         unawaited(_syncCamera());
@@ -245,13 +250,13 @@ class _ScannerScreenState extends State<ScannerScreen>
       _cameraQueue.then((_) async {
         try {
           await _camera.stop();
-        } catch (_) {
-          // Даже при ошибке остановки освобождаем ресурсы контроллера.
+        } catch (error) {
+          debugPrint('Не удалось остановить камеру: $error');
         }
         try {
           await _camera.dispose();
-        } catch (_) {
-          // Экран уже закрыт: не обращаемся к UI.
+        } catch (error) {
+          debugPrint('Не удалось освободить камеру: $error');
         }
       }),
     );
